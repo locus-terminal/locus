@@ -1,0 +1,7 @@
+<svg width="256" height="256" viewBox="0 0 100 100" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <g transform="translate(-22.8,-26.3) scale(1.4)">
+      <circle cx="70" cy="40" r="9" fill="#d5dfd7"></circle>
+      <path d="M18,78 L24,74 L29,72 L33,69 L38,67 L43,63 L47,60 L50,62 L56,53 L60,57 L66,48 L70,44 L73,47 L77,52 L80,51 L86,60 L86,78 Z" fill="#a0bfc1"></path>
+      <path d="M70,44 L66,48 L62,53 L65,52 L67,55 L70,51 L71,53 Z" fill="#f7f9f4"></path>
+    </g>
+  </svg>

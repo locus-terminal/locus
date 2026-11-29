@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --tv-bg: #ffffff;
+    --tv-panel: #f8fafd;
+    --tv-elevated: #f0f3fa;
+    --tv-border: #e0e3eb;
+    --tv-text: #131722;
+    --tv-text-muted: #6a6d78;
+    --tv-accent: #2962ff;
+    --tv-up: #089981;
+    --tv-down: #f23645;
+  }
+
+  .dark {
+    --tv-bg: #000000;
+    --tv-panel: #000000;
+    --tv-elevated: #14161c;
+    --tv-border: #1e212a;
+    --tv-text: #d1d4dc;
+    --tv-text-muted: #787b86;
+    --tv-accent: #2962ff;
+    --tv-up: #089981;
+    --tv-down: #f23645;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background-color: var(--tv-bg);
+    color: var(--tv-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  }
+}
+
+/* [2026-11-28] Kaydırma çubukları gizli; fare tekerleğiyle kaydırma çalışır (görüntü sade kalsın). */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}

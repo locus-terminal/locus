@@ -1,0 +1,14 @@
+.env
+.env.*
+.env.local
+node_modules/
+dist/
+# [MT5 | final-review] makineye özgü MT5 sembol keşif çıktısı + Python önbelleği
+server/mt5-symbols.discovered.json
+server/mt5-symbols.discovered.tmp
+__pycache__/
+
+# Private local extensions (never published)
+src/private/
+server/private/
+*.tsbuildinfo

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locus — Kapak v4</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Renk makarası */
+  :root {
+    --sky: #e7eff1;
+    --ink: #223134;
+    --mist: #c5d7d9;
+    --sage: #a0bfc1;
+    --snow: #f7f9f4;
+    --sun: #d5dfd7;
+    --lake: #8aacad;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9e3e5; color: var(--ink); font-family: Manrope, system-ui, sans-serif; padding: 40px 16px 80px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  h1 { font-weight: 600; font-size: 22px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .intro { color: #4d6366; font-size: 14px; margin: 0 0 8px; line-height: 1.55; max-width: 820px; }
+  .label { margin: 48px 0 12px; font-size: 13px; color: #4d6366; }
+  .label b { color: var(--ink); font-size: 15px; margin-right: 10px; }
+  .cover { width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 0 rgba(34,49,52,.06), 0 18px 40px -24px rgba(34,49,52,.35); background: var(--sky); }
+  .cover svg { display: block; width: 100%; height: 100%; }
+  .icons { display: flex; gap: 22px; align-items: flex-end; flex-wrap: wrap; background: var(--sky); border-radius: 14px; padding: 28px; }
+  .icons figure { margin: 0; text-align: center; font-size: 12px; color: #4d6366; }
+  .icons figcaption { margin-top: 8px; }
+  footer { margin-top: 48px; font-size: 13px; color: #4d6366; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Locus — kapak v4</h1>
+  <p class="intro">Seçilen V2 (Ufuk). Güneş dağların arkasına alındı, yazı düz kalın (Helvetica tarzı), simgede L kaldırıldı, dağ aynı boyutta tabana kadar tamamlandı.</p>
+
+
+  <div class="label"><b>V2 · Ufuk</b> yazı ufuk çizgisinin üstüne oturuyor, çizgi dağlara bağlanıyor</div>
+  <div class="cover"><svg id="v2" viewBox="0 0 1600 900"></svg></div>
+
+
+  <div class="label"><b>Uygulama simgesi</b> yalnız dağlar</div>
+  <div class="icons" id="icons"></div>
+
+  <div class="label"><b>Küçük boy simge</b> görev çubuğu ve sekme için; aynı dağ ve güneş, kutu yok, büyütülmüş</div>
+  <div class="icons" id="icons2"></div>
+
+  <footer>Beğenirsen bu kapak README'ye, simge masaüstü / görev çubuğu / sekme ikonuna girer.</footer>
+</div>
+
+<script>
+const C = { sky:'#e7eff1', ink:'#223134', mist:'#c5d7d9', sage:'#a0bfc1', snow:'#f7f9f4', sun:'#d5dfd7', lake:'#8aacad' };
+
+// Köşeleri yumuşatılmış çokgen yolu (taban köşeleri keskin kalır).
+function soft(pts, r, keepSharp = []) {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1], [x, y] = pts[i], [nx, ny] = pts[i + 1];
+    if (keepSharp.includes(i) || r === 0) { d += ` L${x},${y}`; continue; }
+    const l1 = Math.hypot(x - px, y - py), l2 = Math.hypot(nx - x, ny - y);
+    const a = Math.min(r, l1 / 2), b = Math.min(r, l2 / 2);
+    const ax = x - (x - px) / l1 * a, ay = y - (y - py) / l1 * a;
+    const bx = x + (nx - x) / l2 * b, by = y + (ny - y) / l2 * b;
+    d += ` L${ax.toFixed(1)},${ay.toFixed(1)} Q${x},${y} ${bx.toFixed(1)},${by.toFixed(1)}`;
+  }
+  const last = pts[pts.length - 1];
+  return d + ` L${last[0]},${last[1]} Z`;
+}
+const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+
+// Kar: zirveden iki yamaca, alt kenarı hafif dişli.
+function cap(peak, left, right, tl, tr, teeth) {
+  const L = lerp(peak, left, tl), R = lerp(peak, right, tr);
+  const pts = [L];
+  for (let i = 1; i < teeth.length + 1; i++) {
+    const base = lerp(L, R, i / (teeth.length + 1));
+    pts.push([base[0], base[1] + teeth[i - 1]]);
+  }
+  pts.push(R, peak);
+  return pts;
+}
+
+// --- Sahne v3: katmanlı, düzensiz sırtlı dağlar ---
+function rngSeed(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+// Doğrusal enterpolasyonlu değer gürültüsü: köşeli, kayalık sırt verir.
+function makeNoise(seed, octaves) {
+  const r = rngSeed(seed);
+  const tables = octaves.map(() => Array.from({ length: 400 }, () => r() * 2 - 1));
+  return (x) => octaves.reduce((sum, [step, amp], k) => {
+    const t = x / step, i = Math.floor(t), f = t - i;
+    const a = tables[k][((i % 400) + 400) % 400], b = tables[k][(((i + 1) % 400) + 400) % 400];
+    return sum + (a + (b - a) * f) * amp;
+  }, 0);
+}
+function mix(h1, h2, t) {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const a = p(h1), b = p(h2);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+// Sırt hattı: zirvelerin asimetrik zarfı + gürültü (zirveye yakın daha güçlü).
+function ridge(x0, x1, H, peaks, noise, step = 3) {
+  const pts = [];
+  for (let x = x0; x <= x1; x += step) {
+    let y = H;
+    for (const p of peaks) {
+      const s = x < p.x ? p.l : p.r;
+      y = Math.min(y, p.y + s * Math.abs(x - p.x));
+    }
+    const rise = (H - y) / 400;
+    y += noise(x) * (0.35 + rise);
+    pts.push([x, Math.min(H, y)]);
+  }
+  return pts;
+}
+const pathOf = (pts, H, x0, x1) => `M${x0},${H} ` + pts.map((p) => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') + ` L${x1},${H} Z`;
+
+function scene(g, o) {
+  const H = 730, svgNS = 'http://www.w3.org/2000/svg';
+  const add = (tag, attrs, parent = g) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  const outer = add('g', { transform: `translate(${o.x},${o.y}) scale(${o.s})` });
+  const uid = Math.random().toString(36).slice(2, 7);
+  const defs = add('defs', {}, outer);
+  // kenarları sise erit: yatay maske
+  const mg = add('linearGradient', { id: 'mg' + uid, x1: 0, y1: 0, x2: 1000, y2: 0, gradientUnits: 'userSpaceOnUse' }, defs);
+  [[0, 0], [.14, 1], [.93, 1], [1, 0]].forEach(([off, v]) => add('stop', { offset: off, 'stop-color': '#fff', 'stop-opacity': v }, mg));
+  const mk = add('mask', { id: 'mk' + uid, maskUnits: 'userSpaceOnUse', x: -50, y: 0, width: 1100, height: 1000 }, defs);
+  add('rect', { x: -50, y: 0, width: 1100, height: 1000, fill: `url(#mg${uid})` }, mk);
+  const root = add('g', { mask: `url(#mk${uid})` }, outer);
+  const grad = (id, top, bottom, topOp = 1) => {
+    const lg = add('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    add('stop', { offset: '0', 'stop-color': top, 'stop-opacity': topOp }, lg);
+    add('stop', { offset: '1', 'stop-color': bottom }, lg);
+    return `url(#${id})`;
+  };
+
+  // Katmanlar (arkadan öne). Renkler yalnız paletten; etekler gökyüzüne karışır (sis).
+  const layers = [
+    { color: C.mist, haze: .45, x0: 0, x1: 1000, seed: 11, oct: [[70, 16], [26, 7], [9, 2.5]],
+      peaks: [{ x: 512, y: 336, l: .95, r: 1.25 }, { x: 788, y: 300, l: 1.35, r: .9 }, { x: 250, y: 500, l: .8, r: .9 }, { x: 985, y: 560, l: 1, r: .6 }],
+      snow: [{ x: 512, depth: 120, drift: 18 }, { x: 788, depth: 115, drift: 12 }] },
+    { color: C.sage, haze: .3, x0: 60, x1: 1000, seed: 23, oct: [[55, 12], [20, 5], [7, 2]],
+      peaks: [{ x: 390, y: 540, l: .7, r: .85 }, { x: 676, y: 492, l: .8, r: .75 }, { x: 905, y: 590, l: .7, r: .5 }] },
+    { color: C.lake, haze: .25, x0: 140, x1: 1000, seed: 37, oct: [[60, 6], [18, 2.5]],
+      peaks: [{ x: 300, y: 668, l: .45, r: .5 }, { x: 640, y: 650, l: .4, r: .45 }, { x: 940, y: 676, l: .5, r: .4 }] },
+  ];
+
+  add('circle', { cx: 752, cy: 270, r: 78, fill: C.sun }, root);
+
+  const ridges = layers.map((L) => ridge(L.x0, L.x1, H, L.peaks, makeNoise(L.seed, L.oct)));
+
+  // Yansıma: basık, silik, ufka yakın
+  const refl = add('g', { transform: `translate(0,${1.3 * H}) scale(1,-0.3)`, opacity: .18 }, root);
+  layers.forEach((L, i) => add('path', { d: pathOf(ridges[i], H, L.x0, L.x1), fill: L.color }, refl));
+  add('rect', { x: -20, y: H, width: 1060, height: 140, fill: grad('rf' + uid, C.sky, C.sky, 0) }, root);
+
+  layers.forEach((L, i) => {
+    const pts = ridges[i];
+    add('path', { d: pathOf(pts, H, L.x0, L.x1), fill: grad(`l${i}${uid}`, L.color, mix(L.color, C.sky, L.haze)) }, root);
+    // Işık alan yamaç (kar): zirveden sol yamaç boyunca aşağı, düzensiz alt kenar, omurgayla zirveye dönüş.
+    (L.snow || []).forEach((s, k) => {
+      const ni = makeNoise(L.seed * 7 + k, [[14, 5], [5, 2]]);
+      let pi = -1;
+      pts.forEach((p, j) => { if (Math.abs(p[0] - s.x) < 45 && (pi < 0 || p[1] < pts[pi][1])) pi = j; });
+      const peak = pts[pi];
+      const left = [];
+      for (let j = pi; j >= 0 && pts[j][1] < peak[1] + s.depth; j--) left.push(pts[j]);
+      const end = left[left.length - 1];
+      const spineEnd = [peak[0] + s.drift, peak[1] + s.depth * 0.92];
+      const bottom = [];
+      for (let t = 1; t < 6; t++) {
+        const x = end[0] + (spineEnd[0] - end[0]) * t / 6, y = end[1] + (spineEnd[1] - end[1]) * t / 6;
+        bottom.push([x, y + ni(x * 3) * 1.4 - Math.abs(ni(x * 5)) * 6]);
+      }
+      const spine = [];
+      for (let t = 1; t >= 0; t -= 0.1) {
+        const y = peak[1] + s.depth * 0.92 * t, x = peak[0] + s.drift * t;
+        spine.push([x + ni(y * 2) * 1.1, y]);
+      }
+      const poly = [...left.reverse(), ...bottom, ...spine];
+      add('path', { d: 'M' + poly.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' L') + ' Z', fill: C.snow, opacity: .82 }, root);
+    });
+  });
+
+  // ince su çizgileri
+  add('path', { d: `M210 ${H + 16} C 360 ${H + 8}, 520 ${H + 9}, 640 ${H + 17} S 820 ${H + 24}, 900 ${H + 18}`, fill: 'none', stroke: C.lake, 'stroke-width': 1.8, 'stroke-linecap': 'round', opacity: .55 }, root);
+  add('path', { d: `M440 ${H + 40} C 540 ${H + 36}, 640 ${H + 37}, 720 ${H + 42}`, fill: 'none', stroke: C.lake, 'stroke-width': 1.3, 'stroke-linecap': 'round', opacity: .3 }, root);
+  return outer;
+}
+
+function wordmark(g, x, y, size, anchor = 'start', withTag = true, tagGap = 46) {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const t = document.createElementNS(svgNS, 'text');
+  t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('text-anchor', anchor);
+  t.setAttribute('fill', C.ink); t.setAttribute('font-family', '"Helvetica Neue", Helvetica, Arial, sans-serif');
+  t.setAttribute('font-weight', '700'); t.setAttribute('letter-spacing', `${-size * 0.02}`);
+  t.setAttribute('font-size', size);
+  t.textContent = 'Locus';
+  g.appendChild(t);
+  if (withTag) {
+    const s = document.createElementNS(svgNS, 'text');
+    s.setAttribute('x', anchor === 'middle' ? x : x + 4); s.setAttribute('y', y + tagGap);
+    s.setAttribute('text-anchor', anchor); s.setAttribute('fill', C.lake);
+    s.setAttribute('font-family', 'Manrope, sans-serif'); s.setAttribute('font-weight', '600');
+    s.setAttribute('font-size', size * 0.2); s.setAttribute('letter-spacing', size * 0.2 * 0.32);
+    s.textContent = 'CHART  ·  REPLAY  ·  JOURNAL';
+    g.appendChild(s);
+  }
+  return t;
+}
+
+// V2 — yazı ufukta, ince ufuk çizgisi dağlara bağlanır
+{
+  const g = document.getElementById('v2');
+  scene(g, { x: 640, y: -40, s: 1 });
+  const H = 690;
+  const t = wordmark(g, 108, H - 4, 150, 'start', false);
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  line.setAttribute('x1', Math.round(t.getBBox().x + t.getBBox().width + 28)); line.setAttribute('y1', H); line.setAttribute('x2', 780); line.setAttribute('y2', H);
+  line.setAttribute('stroke', C.lake); line.setAttribute('stroke-width', 2); line.setAttribute('stroke-linecap', 'round'); line.setAttribute('opacity', .55);
+  g.appendChild(line);
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  s.setAttribute('x', 116); s.setAttribute('y', H + 52); s.setAttribute('fill', C.lake);
+  s.setAttribute('font-family', 'Manrope, sans-serif'); s.setAttribute('font-weight', '600');
+  s.setAttribute('font-size', 21); s.setAttribute('letter-spacing', 7);
+  s.textContent = 'CHART  ·  REPLAY  ·  JOURNAL';
+  g.appendChild(s);
+}
+
+// Simge: v3'teki dağ aynı boyutta; L kaldırıldı, dağ L'nin tabanına kadar sola tamamlandı
+function icon(size, bg = C.sky) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
+    <rect x=".5" y=".5" width="99" height="99" rx="22" fill="${bg}" stroke="${C.mist}" stroke-width="1"/>
+    <circle cx="70" cy="40" r="9" fill="${C.sun}"/>
+    <path d="M18,78 L24,74 L29,72 L33,69 L38,67 L43,63 L47,60 L50,62 L56,53 L60,57 L66,48 L70,44 L73,47 L77,52 L80,51 L86,60 L86,78 Z" fill="${C.sage}"/>
+    <path d="M70,44 L66,48 L62,53 L65,52 L67,55 L70,51 L71,53 Z" fill="${C.snow}" opacity=".9"/>
+  </svg>`;
+}
+// Küçük boy (görev çubuğu, sekme): kutu yok, yalnız güneş + dağ; ortalanmış ve büyütülmüş
+function iconSmall(size) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
+    <g transform="translate(-22.8,-26.3) scale(1.4)">
+      <circle cx="70" cy="40" r="9" fill="${C.sun}"/>
+      <path d="M18,78 L24,74 L29,72 L33,69 L38,67 L43,63 L47,60 L50,62 L56,53 L60,57 L66,48 L70,44 L73,47 L77,52 L80,51 L86,60 L86,78 Z" fill="${C.sage}"/>
+      <path d="M70,44 L66,48 L62,53 L65,52 L67,55 L70,51 L71,53 Z" fill="${C.snow}"/>
+    </g>
+  </svg>`;
+}
+const tile = (bg, fg, inner) => `<div style="display:inline-flex;align-items:center;gap:14px;background:${bg};color:${fg};padding:10px 16px;border-radius:8px">${inner}</div>`;
+document.getElementById('icons2').innerHTML =
+  `<figure>${tile('#1f1f1f', '#ccc', [48, 32, 24, 16].map(s => iconSmall(s)).join(''))}<figcaption>Koyu görev çubuğu · 48 / 32 / 24 / 16 px</figcaption></figure>` +
+  `<figure>${tile('#f3f3f3', '#333', [48, 32, 24, 16].map(s => iconSmall(s)).join(''))}<figcaption>Açık sekme çubuğu · 48 / 32 / 24 / 16 px</figcaption></figure>`;
+document.getElementById('icons').innerHTML = [
+  [128, 'Masaüstü'], [64, 'Görev çubuğu'], [32, 'Sekme'],
+].map(([s, n]) => `<figure>${icon(s)}<figcaption>${n} · ${s}px</figcaption></figure>`).join('') +
+  `<figure>${icon(128, C.ink)}<figcaption>Koyu zemin · 128px</figcaption></figure>`;
+</script>
+</body>
+</html>
