@@ -3542,6 +3542,61 @@ export function shiftDrawing<T extends ChartDrawing>(d: T, dt: number, dp: numbe
   return o as T;
 }
 
+/**
+ * [ARROW-NUDGE | 2026-11-30] Bir zamanı n mum ileri/geri kaydırır. Saniye eklemek yerine mum sırasına
+ * göre gider: hafta sonu / seans boşluğunda çizim "takılmaz", her basışta bir mum ilerler.
+ */
+export function shiftTimeByBars(
+  t: number,
+  n: number,
+  bars: readonly { time: number }[],
+  tfSec: number
+): number {
+  if (bars.length < 2) return t + n * tfSec;
+  const last = bars.length - 1;
+  let logical: number;
+  if (t <= bars[0].time) logical = (t - bars[0].time) / tfSec;
+  else if (t >= bars[last].time) logical = last + (t - bars[last].time) / tfSec;
+  else {
+    let lo = 0;
+    let hi = last;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (bars[mid].time <= t) lo = mid;
+      else hi = mid;
+    }
+    const span = bars[hi].time - bars[lo].time;
+    logical = lo + (span > 0 ? (t - bars[lo].time) / span : 0);
+  }
+  const target = logical + n;
+  if (target <= 0) return Math.round(bars[0].time + target * tfSec);
+  if (target >= last) return Math.round(bars[last].time + (target - last) * tfSec);
+  const i = Math.floor(target);
+  const f = target - i;
+  return Math.round(bars[i].time + f * (bars[i + 1].time - bars[i].time));
+}
+
+/** [ARROW-NUDGE | 2026-11-30] Çizimin tüm zaman noktalarını n mum kaydırır (fiyat değişmez). */
+export function shiftDrawingByBars<T extends ChartDrawing>(
+  d: T,
+  n: number,
+  bars: readonly { time: number }[],
+  tfSec: number
+): T {
+  const o = { ...d } as Record<string, unknown>;
+  for (const k of ['time', 'startTime', 'endTime', 'extTime']) {
+    if (typeof o[k] === 'number') o[k] = shiftTimeByBars(o[k] as number, n, bars, tfSec);
+  }
+  if (Array.isArray(o.points)) {
+    o.points = (o.points as Array<{ time: number; price: number }>).map((p) => ({
+      ...p,
+      time: shiftTimeByBars(p.time, n, bars, tfSec),
+    }));
+  }
+  o.updatedAt = Date.now();
+  return o as T;
+}
+
 /** Çizimin ekran noktaları (alan seçimi için). hline yalnız y, vline yalnız x verir. */
 export function drawingScreenPoints(
   d: ChartDrawing,

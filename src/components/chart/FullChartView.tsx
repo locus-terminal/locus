@@ -120,6 +120,7 @@ import {
   getPositionGeometry,
   resolveXToTime,
   shiftDrawing,
+  shiftDrawingByBars,
   drawingScreenPoints,
   saveDrawingsForSymbol,
   type ChartGeometryContext,
@@ -3756,6 +3757,41 @@ export function FullChartView({
             tfInputTimerRef.current = null;
             setTfInput('');
           }, 2500);
+          return;
+        }
+      }
+
+      // [ARROW-NUDGE | 2026-11-30] Burak: sol/sağ ok, seçili çizimi (çoklu seçimde hepsini) birer mum
+      // kaydırır. Kilitli çizimler yerinde kalır. Seçim yoksa oklar eskisi gibi hiçbir şey yapmaz.
+      if (
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey
+      ) {
+        const ids =
+          multiSelRef.current.size > 1
+            ? multiSelRef.current
+            : selectedIdRef.current
+              ? new Set([selectedIdRef.current])
+              : null;
+        if (ids && ids.size > 0) {
+          e.preventDefault();
+          const step = e.key === 'ArrowRight' ? 1 : -1;
+          const tfSec = TIMEFRAME_SECONDS[timeframeRef.current] ?? 60;
+          const bars = barsRef.current;
+          const before = drawingsRef.current;
+          let changed = false;
+          const next = before.map((d) => {
+            if (!ids.has(d.id) || d.locked) return d;
+            changed = true;
+            return shiftDrawingByBars(d, step, bars, tfSec);
+          });
+          if (changed) {
+            commitDrawings(next, before);
+            scheduleOverlayRedraw();
+          }
           return;
         }
       }
