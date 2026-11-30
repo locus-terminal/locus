@@ -1718,6 +1718,8 @@ export interface ZoomPreviewState {
   startY: number;
   endX: number;
   endY: number;
+  /** [SELECT-RECT | 2026-11-30] 'select' = Ctrl alan seçimi: ince düz mavi kenar, yazı yok. */
+  variant?: 'zoom' | 'select';
 }
 
 export type DrawingZLayer = 'front' | 'back';
@@ -3502,6 +3504,22 @@ function renderZoomOverlay(
   const height = Math.abs(y1 - y0);
 
   ctx.save();
+  // [SELECT-RECT | 2026-11-30] Burak: Ctrl alan seçimi yakınlaştırma değil; 1px düz mavi kenar, "Yakınlaştır" yazısı yok.
+  if (z.variant === 'select') {
+    ctx.fillStyle = 'rgba(41, 98, 255, 0.08)';
+    ctx.strokeStyle = '#2962ff';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.fillRect(left, top, width, height);
+    ctx.strokeRect(
+      alignedStrokeCenterMedia(left, dpr, 1),
+      alignedStrokeCenterMedia(top, dpr, 1),
+      width,
+      height
+    );
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = 'rgba(41, 98, 255, 0.12)';
   ctx.strokeStyle = '#2962ff';
   ctx.lineWidth = 1.5;

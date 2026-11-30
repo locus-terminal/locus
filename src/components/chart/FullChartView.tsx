@@ -4585,7 +4585,7 @@ export function FullChartView({
           return;
         }
         selectRectRef.current = { startX: x, startY: y, endX: x, endY: y };
-        zoomPreviewRef.current = { startX: x, startY: y, endX: x, endY: y };
+        zoomPreviewRef.current = { startX: x, startY: y, endX: x, endY: y, variant: 'select' };
         scheduleOverlayRedraw();
         return;
       }
@@ -4808,7 +4808,7 @@ export function FullChartView({
       if (selRect) {
         selRect.endX = clampedX;
         selRect.endY = clampedY;
-        zoomPreviewRef.current = { ...selRect };
+        zoomPreviewRef.current = { ...selRect, variant: 'select' };
         scheduleOverlayRedraw();
         return;
       }
@@ -5507,7 +5507,9 @@ export function FullChartView({
         }
       }
 
-      // [2026-11-28] Alan seçimini bitir: dikdörtgen içinde noktası olan tüm çizimleri seç.
+      // [2026-11-28] Alan seçimini bitir. [SELECT-RECT | 2026-11-30] Burak: alanın içindeki her şey seçilsin.
+      // Önceden yalnız uç noktası kutuda olan çizim seçiliyordu (sağa uzayan bölge/çizgi kutudan geçse de
+      // seçilmiyordu). Artık çizimin ekrandaki kapladığı alan (uzatmalar dahil) kutuyla kesişiyorsa seçilir.
       const selRectUp = selectRectRef.current;
       if (selRectUp) {
         selectRectRef.current = null;
@@ -5526,13 +5528,17 @@ export function FullChartView({
               (t) => resolveTimeToX(geomS, t),
               (p) => geomS.series.priceToCoordinate(p)
             );
-            const inside = pts.some(
-              (p) =>
-                (p.x === null || (p.x >= x1 && p.x <= x2)) &&
-                (p.y === null || (p.y >= y1 && p.y <= y2)) &&
-                (p.x !== null || p.y !== null)
-            );
-            if (inside) picked.add(d.id);
+            const xs = pts.map((p) => p.x).filter((v): v is number => v !== null && Number.isFinite(v));
+            const ys = pts.map((p) => p.y).filter((v): v is number => v !== null && Number.isFinite(v));
+            if (xs.length === 0 && ys.length === 0) continue;
+            const ext = d as { extendLeft?: boolean; extendRight?: boolean };
+            // hline: x yok → tüm genişlik; vline: y yok → tüm yükseklik.
+            const minX = ext.extendLeft || xs.length === 0 ? 0 : Math.min(...xs);
+            const maxX = ext.extendRight || xs.length === 0 ? geomS.paneWidth : Math.max(...xs);
+            const minY = ys.length === 0 ? 0 : Math.min(...ys);
+            const maxY = ys.length === 0 ? geomS.paneHeight : Math.max(...ys);
+            const intersects = minX <= x2 && maxX >= x1 && minY <= y2 && maxY >= y1;
+            if (intersects) picked.add(d.id);
           }
         }
         multiSelRef.current = picked;
@@ -7056,7 +7062,19 @@ export function FullChartView({
                   void handleCopyDrawingById(id);
                 }}
                 onToggleLock={handleToggleLockDrawingById}
-                onDelete={handleRemoveDrawingById}
+                onDelete={(id) => {
+                  // [SELECT-RECT | 2026-11-30] Çoklu seçimde çöp kutusu da (Delete tuşu gibi) hepsini
+                  // tek geri-al adımıyla siler; kilitli olanlar kalır.
+                  const ids = multiSelRef.current;
+                  if (ids.size > 1 && ids.has(id) && !lockedRef.current) {
+                    const before = drawingsRef.current;
+                    multiSelRef.current = new Set();
+                    commitDrawings(before.filter((d) => !ids.has(d.id) || d.locked), before);
+                    setSelectedDrawingId(null);
+                    return;
+                  }
+                  handleRemoveDrawingById(id);
+                }}
               />
             )}
 
