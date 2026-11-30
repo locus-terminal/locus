@@ -108,3 +108,40 @@ export function clearDrawingToolDefault(type: string): void {
   delete all[type];
   writeAll(all);
 }
+
+// [STACK-PREF | 2026-11-30] Araç başına görsel sıra tercihi. Kullanıcı bir aracın çizimini geriye atınca
+// ("kutuyu çizginin arkasına") o aracın yeni çizimleri de en altta başlar; öne getirince tercih silinir.
+export const DRAWING_STACK_PREF_STORAGE_KEY = 'tv_drawing_stack_pref_v1';
+
+function readStackPrefs(): Record<string, 'bottom'> {
+  try {
+    const raw = appStorage.getItem(DRAWING_STACK_PREF_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, 'bottom'> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!isDangerousKey(k) && v === 'bottom') out[k] = 'bottom';
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function isDrawingStackedBottom(type: string): boolean {
+  return readStackPrefs()[type] === 'bottom';
+}
+
+export function setDrawingStackPref(type: string, bottom: boolean): void {
+  if (isDangerousKey(type)) return;
+  const all = readStackPrefs();
+  if (bottom === (all[type] === 'bottom')) return;
+  if (bottom) all[type] = 'bottom';
+  else delete all[type];
+  try {
+    appStorage.setItem(DRAWING_STACK_PREF_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // depolama hatası: yok say
+  }
+}

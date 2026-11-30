@@ -31,7 +31,11 @@ import { getInstrumentMeta } from './chartSettings.ts';
 import { formatPrice } from './chartTheme.ts';
 // [SIM-HIGH-22/24 | SIM-MED-29] shared sanitizers
 import { clampNumber, sanitizeCssColor, stripDangerousKeys } from './sanitize.ts';
-import { loadDrawingToolDefault, TOOL_DEFAULT_EXCLUDED_KEYS } from './drawingToolDefaults.ts';
+import {
+  isDrawingStackedBottom,
+  loadDrawingToolDefault,
+  TOOL_DEFAULT_EXCLUDED_KEYS,
+} from './drawingToolDefaults.ts';
 // [MAGNET-V2 | spec §1] TradingView 1:1 mıknatıs motoru (tek sütun kilidi + 1D dikey mesafe + ham fiyat).
 import {
   DEFAULT_MAGNET_CONFIG,
@@ -529,7 +533,8 @@ function normalizeLoadedDrawing(raw: ChartDrawing): ChartDrawing {
 export function loadDrawingsForSymbol(symbol: SymbolId, ns?: string): ChartDrawing[] {
   try {
     if (typeof localStorage === 'undefined') return [];
-    const raw = appStorage.getItem(`${STORAGE_PREFIX}${ns ? `${ns}:` : ''}${symbol}`);
+    const key = `${STORAGE_PREFIX}${ns ? `${ns}:` : ''}${symbol}`;
+    const raw = appStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -539,9 +544,32 @@ export function loadDrawingsForSymbol(symbol: SymbolId, ns?: string): ChartDrawi
         out.push(normalizeLoadedDrawing(item));
       }
     }
-    return out;
+    return migrateDrawingsToBackLayer(key, out);
   } catch {
     return [];
+  }
+}
+
+// [LAYER-DEFAULT | 2026-11-30] Tek seferlik: eski kayıtlarda Visual order 'front' yazmış olabilir;
+// hepsi mumların altına alınır (sıra korunur: eski back < front zIndex'leri zaten artan). İşaret anahtarı
+// çizim önekini taşır ki layout kapsamında kalsın.
+const LAYER_BACK_MIGRATION_MARK = '~layer-back-v1:';
+
+function migrateDrawingsToBackLayer(key: string, drawings: ChartDrawing[]): ChartDrawing[] {
+  const markKey = `${STORAGE_PREFIX}${LAYER_BACK_MIGRATION_MARK}${key.slice(STORAGE_PREFIX.length)}`;
+  try {
+    if (appStorage.getItem(markKey) === '1') return drawings;
+    let changed = false;
+    const next = drawings.map((d) => {
+      if ((d as { zLayer?: DrawingZLayer }).zLayer !== 'front') return d;
+      changed = true;
+      return { ...d, zLayer: 'back' } as ChartDrawing;
+    });
+    if (changed) appStorage.setItem(key, JSON.stringify(next));
+    appStorage.setItem(markKey, '1');
+    return next;
+  } catch {
+    return drawings;
   }
 }
 
@@ -580,8 +608,17 @@ export function createDefaultDrawing(
   type: ChartDrawing['type'],
   params: CreateDefaultDrawingParams
 ): ChartDrawing {
-  return applyDrawingToolDefaults(createFactoryDrawing(type, params), params.color);
+  const drawing = applyDrawingToolDefaults(createFactoryDrawing(type, params), params.color);
+  // [STACK-PREF | 2026-11-30] Kullanıcı bu aracı geriye attıysa yeni çizim de en altta başlar
+  // (zIndex en küçük; eşitlikte dizi sırası korunur). Aksi halde zIndex yok = en üst.
+  if (isDrawingStackedBottom(type)) {
+    return { ...drawing, zLayer: 'back', zIndex: DRAWING_BOTTOM_Z_INDEX } as ChartDrawing;
+  }
+  return drawing;
 }
+
+/** sanitize'ın izin verdiği en küçük zIndex: "en altta başla" tercihi için. */
+export const DRAWING_BOTTOM_Z_INDEX = -1_000_000;
 
 /**
  * Kayıtlı araç varsayılanını bir çizimin stiline uygular (konum/içerik alanlarına dokunmaz).
@@ -1746,7 +1783,9 @@ function drawingZIndex(drawing: ChartDrawing): number {
 }
 
 function getDrawingZLayer(drawing: ChartDrawing): DrawingZLayer {
-  return (drawing as { zLayer?: DrawingZLayer }).zLayer === 'back' ? 'back' : 'front';
+  // [LAYER-DEFAULT | 2026-11-30] Burak: çizimler hep mumların altında olsun. Katmanı yazılı olmayan
+  // çizim 'back' sayılır; yalnız kullanıcının bilerek öne getirdiği ('front') mumların üstünde çizilir.
+  return (drawing as { zLayer?: DrawingZLayer }).zLayer === 'front' ? 'front' : 'back';
 }
 
 function partitionDrawingsByLayer<T extends ChartDrawing>(
@@ -2636,7 +2675,18 @@ function drawFib(
           Math.min(geom.paneWidth - textW * 0.5 - 4, (spanLeft + spanRight) * 0.5)
         );
       } else if (hAlign === 'right') {
-        lx = Math.min(geom.paneWidth - 6, Math.max(textW + 6, spanRight - 6));
+        // [FIB-LABEL | 2026-11-30] Sağ + orta: TradingView gibi etiket çizginin bitişinin SAĞINDA (çizginin
+        // içinde değil). Ekrana sığmazsa (ör. sağa uzatılmış çizgi) eski iç konuma döner.
+        if (vAlign === 'middle' && spanRight + 6 + textW <= geom.paneWidth - 2) {
+          ctx.textAlign = 'left';
+          lx = spanRight + 6;
+        } else {
+          lx = Math.min(geom.paneWidth - 6, Math.max(textW + 6, spanRight - 6));
+        }
+      } else if (vAlign === 'middle' && spanLeft - 6 - textW >= 2) {
+        // Sol + orta: etiket çizginin başlangıcının SOLUNDA.
+        ctx.textAlign = 'right';
+        lx = spanLeft - 6;
       } else {
         lx = Math.max(4, Math.min(geom.paneWidth - textW - 6, spanLeft + 6));
       }
@@ -3324,14 +3374,18 @@ function drawPreview(
     preview.brushPoints &&
     preview.brushPoints.length > 0
   ) {
+    // [BRUSH-PREVIEW | 2026-11-30] Önizleme kalıcı çizimle aynı stil (kullanıcı varsayılanı dahil):
+    // sabit mavi 2px yerine çizim bitince nasıl görünecekse öyle.
     const draftBrush: BrushDrawing = {
+      ...(createDefaultDrawing('brush', {
+        symbol,
+        time: preview.brushPoints[0].time,
+        price: preview.brushPoints[0].price,
+        points: [...preview.brushPoints],
+        theme: geom.theme,
+      }) as BrushDrawing),
       id: '__preview_brush__',
-      type: 'brush',
-      symbol,
       points: [...preview.brushPoints],
-      color: DRAWING_COLORS.brush,
-      lineWidth: 2,
-      smooth: true,
     };
     drawBrush(ctx, geom, draftBrush, false, false);
   }

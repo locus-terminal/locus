@@ -750,7 +750,7 @@ class DrawingsBackRenderer implements IPrimitivePaneRenderer {
 
     let hasBackDrawing = false;
     for (let i = 0; i < params.drawings.length; i++) {
-      if (params.drawings[i].zLayer === 'back') {
+      if (params.drawings[i].zLayer !== 'front') {
         hasBackDrawing = true;
         break;
       }

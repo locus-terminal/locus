@@ -25,7 +25,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { TIMEFRAME_SECONDS } from '../../constants/symbols.ts';
+import { SYMBOL_MAP, TIMEFRAME_SECONDS } from '../../constants/symbols.ts';
 import type {
   CandleBar,
   ChartDrawing,
@@ -35,6 +35,7 @@ import type {
   FibDrawing,
   FibLevelConfig,
   HorizontalLineDrawing,
+  PositionDrawing,
   RectangleDrawing,
   TextDrawing,
   ThemeMode,
@@ -195,6 +196,14 @@ function getTabsForDrawing(
     case 'text':
       return [
         { id: 'text', label: 'Metin' },
+        { id: 'coordinates', label: 'Koordinatlar' },
+        { id: 'visibility', label: 'Görünürlük' },
+      ];
+    // [POSITION-SETTINGS | 2026-11-30] Pozisyonun metin alanı yok; Metin sekmesi boş kalıyordu.
+    case 'long_position':
+    case 'short_position':
+      return [
+        { id: 'style', label: 'Stil' },
         { id: 'coordinates', label: 'Koordinatlar' },
         { id: 'visibility', label: 'Görünürlük' },
       ];
@@ -1185,6 +1194,77 @@ export function FibPropertiesPopover({
   };
 
   const renderStyleTab = () => {
+    // [POSITION-SETTINGS | 2026-11-30] Burak: pozisyon ayar penceresi boştu. Giriş çizgisi + hedef/stop bölge renkleri.
+    if (draft.type === 'long_position' || draft.type === 'short_position') {
+      const profit = draft.profitColor ?? 'rgba(8, 153, 129, 0.2)';
+      const loss = draft.lossColor ?? 'rgba(242, 54, 69, 0.2)';
+      const updatePos = (patch: Partial<PositionDrawing>) =>
+        applyDraftUpdate((prev) =>
+          prev.type === 'long_position' || prev.type === 'short_position'
+            ? { ...prev, ...patch }
+            : prev
+        );
+      return (
+        <div className="space-y-2">
+          <SettingRow label="Giriş çizgisi">
+            <ColorInput
+              value={draft.color}
+              ariaLabel="Giriş çizgisi rengi"
+              onChange={(hex) => updatePos({ color: hex })}
+            />
+            <select
+              aria-label="Giriş çizgisi kalınlığı"
+              value={draft.lineWidth ?? 1}
+              onChange={(e) => updatePos({ lineWidth: Number(e.target.value) })}
+              className={selectClass}
+            >
+              <option value={1}>1px</option>
+              <option value={1.5}>1.5px</option>
+              <option value={2}>2px</option>
+              <option value={3}>3px</option>
+              <option value={4}>4px</option>
+            </select>
+            <select
+              aria-label="Giriş çizgisi stili"
+              value={draft.lineStyle ?? 'solid'}
+              onChange={(e) => updatePos({ lineStyle: e.target.value as DrawingLineStyle })}
+              className={selectClass}
+            >
+              {LINE_STYLE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+          <SettingRow label="Hedef bölgesi">
+            <ColorInput
+              value={profit}
+              ariaLabel="Hedef bölgesi rengi"
+              opacityLabel="Hedef bölgesi opaklığı"
+              maxOpacity={0.85}
+              onChange={(nextColor) => updatePos({ profitColor: nextColor })}
+            />
+            <span className="text-[11px] tabular-nums text-[var(--tv-text-muted)]">
+              {Math.round(parseCssColor(profit, '#089981').alpha * 100)}%
+            </span>
+          </SettingRow>
+          <SettingRow label="Stop bölgesi">
+            <ColorInput
+              value={loss}
+              ariaLabel="Stop bölgesi rengi"
+              opacityLabel="Stop bölgesi opaklığı"
+              maxOpacity={0.85}
+              onChange={(nextColor) => updatePos({ lossColor: nextColor })}
+            />
+            <span className="text-[11px] tabular-nums text-[var(--tv-text-muted)]">
+              {Math.round(parseCssColor(loss, '#f23645').alpha * 100)}%
+            </span>
+          </SettingRow>
+        </div>
+      );
+    }
+
     if (isRect && rectFillParsed) {
       return (
         <div className="space-y-1.5">
@@ -2790,6 +2870,60 @@ export function FibPropertiesPopover({
   };
 
   const renderCoordinatesTab = () => {
+    // [POSITION-SETTINGS | 2026-11-30] Giriş / hedef / stop fiyatları ve kutunun çubukları elle yazılabilir.
+    if (draft.type === 'long_position' || draft.type === 'short_position') {
+      const updatePos = (patch: Partial<PositionDrawing>) =>
+        applyDraftUpdate((prev) =>
+          prev.type === 'long_position' || prev.type === 'short_position'
+            ? { ...prev, ...patch }
+            : prev
+        );
+      const decimals = SYMBOL_MAP[draft.symbol]?.decimals ?? 5;
+      const roundPx = (v: number) => Number(v.toFixed(decimals));
+      const priceRow = (label: string, value: number, onChange: (p: number) => void) => (
+        <div className="flex items-center justify-between gap-3 py-1">
+          <span className="shrink-0 text-xs text-[var(--tv-text)]">{label}</span>
+          <NumericInput
+            value={roundPx(value)}
+            ariaLabel={label}
+            onCommitValue={onChange}
+            className="h-7 w-28 rounded border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2 text-xs tabular-nums text-[var(--tv-text)] outline-none focus:border-[var(--tv-accent)]"
+          />
+        </div>
+      );
+      return (
+        <div className="space-y-2">
+          {renderCoordPairRow(
+            'Giriş (fiyat, çubuk)',
+            draft.entryPrice,
+            draft.startTime,
+            (p) => updatePos({ entryPrice: p }),
+            (t) => updatePos({ startTime: t })
+          )}
+          {priceRow('Hedef fiyatı', draft.targetPrice, (p) => updatePos({ targetPrice: p }))}
+          {priceRow('Stop fiyatı', draft.stopPrice, (p) => updatePos({ stopPrice: p }))}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="shrink-0 text-xs text-[var(--tv-text)]">Bitiş (çubuk)</span>
+              <NumericInput
+                value={timestampToBarIndex(draft.endTime, bars, timeframe)}
+                integer
+                step="1"
+                ariaLabel="Bitiş çubuk indeksi"
+                onCommitValue={(idx) =>
+                  updatePos({ endTime: barIndexToTimestamp(idx, bars, timeframe) })
+                }
+                className="h-7 w-24 rounded border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2 text-xs tabular-nums text-[var(--tv-text)] outline-none focus:border-[var(--tv-accent)]"
+              />
+            </div>
+            <div className="text-right text-[10px] text-[var(--tv-text-muted)]">
+              {formatUtcTimestampHint(draft.endTime)}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (
       draft.type === 'rectangle' ||
       draft.type === 'trendline' ||

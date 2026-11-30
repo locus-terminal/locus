@@ -173,6 +173,7 @@ import {
   downloadChartPng,
 } from './snapshot.ts';
 import { appStorage } from '../../services/persist.ts';
+import { setDrawingStackPref } from './drawingToolDefaults.ts';
 
 export interface FullChartViewProps {
   symbol: SymbolId;
@@ -467,6 +468,8 @@ const MAX_HISTORY_LIMIT = 5000;
 // [SIM-HIGH-14 | sim-3 HIGH-5] Sol kenar geçmiş isteği ağ hatasıyla bittiğinde yeniden deneme beklemesi.
 const HISTORY_RETRY_COOLDOWN_MS = 3000;
 const STAY_IN_DRAWING_STORAGE_KEY = 'tv_stay_in_drawing_v1';
+// [MAGNET-PERSIST | 2026-11-30] Mıknatıs durumu sekme/bölme değişince sıfırlanmasın; kullanıcı değiştirene kadar kalır.
+const MAGNET_STATE_STORAGE_KEY = 'tv_magnet_state_v1';
 
 // [SIM-HIGH-23 | sim-10 XSS-01, security-colors rapor] Kanvas arka planı (düz / gradyan) için güvenli CSS değeri.
 // Geçersiz renkte (ör. `url(...)`, `;` enjeksiyonu) güvenli varsayılana düşülür.
@@ -501,6 +504,31 @@ function saveStayInDrawingPref(val: boolean): void {
   try {
     if (typeof localStorage === 'undefined') return;
     appStorage.setItem(STAY_IN_DRAWING_STORAGE_KEY, val ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadMagnetStatePref(): MagnetState {
+  const fallback: MagnetState = { enabled: false, strength: 'weak', snapToIndicators: false };
+  try {
+    const raw = appStorage.getItem(MAGNET_STATE_STORAGE_KEY);
+    if (!raw) return fallback;
+    const p = JSON.parse(raw) as Partial<MagnetState> | null;
+    if (!p || typeof p !== 'object') return fallback;
+    return {
+      enabled: p.enabled === true,
+      strength: p.strength === 'strong' ? 'strong' : 'weak',
+      snapToIndicators: p.snapToIndicators === true,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveMagnetStatePref(val: MagnetState): void {
+  try {
+    appStorage.setItem(MAGNET_STATE_STORAGE_KEY, JSON.stringify(val));
   } catch {
     // Ignore storage errors
   }
@@ -848,11 +876,10 @@ export function FullChartView({
   // [2026-11-28] Fiyat ekseni "+" düğmesi Ayarlar → Alarmlar'dan açılıp kapanır.
   const axisPlusVisible = useAlertSettings().axisPlusButton;
   // [MAGNET-V2 | spec §1.5] enabled + strength + snapToIndicators ayrı tutulur; kapatıp açınca son güç korunur.
-  const [magnetState, setMagnetState] = useState<MagnetState>({
-    enabled: false,
-    strength: 'weak',
-    snapToIndicators: false,
-  });
+  const [magnetState, setMagnetState] = useState<MagnetState>(loadMagnetStatePref);
+  useEffect(() => {
+    saveMagnetStatePref(magnetState);
+  }, [magnetState]);
   const magnetMode: MagnetMode = magnetState.enabled ? magnetState.strength : 'off';
   const [stayInDrawingMode, setStayInDrawingMode] = useState<boolean>(
     loadStayInDrawingPref
@@ -2209,9 +2236,53 @@ export function FullChartView({
 
     applyStatusLineSettingsToDom(initialSettings, initialTheme);
 
+    // [FUTURE-TIME-LABEL | 2026-11-30] Veri olmayan bölgede (son mumun sağı / ilk mumun solu) LWC zaman
+    // etiketini göstermiyor. TradingView gibi: mum aralığıyla zaman üretilir ve saat ekseninde gösterilir.
+    let futureTimeLabel: HTMLDivElement | null = null;
+    const hideFutureTimeLabel = () => {
+      if (futureTimeLabel) futureTimeLabel.style.display = 'none';
+    };
+    const showFutureTimeLabel = (x: number) => {
+      const bars = barsRef.current;
+      if (bars.length === 0) return hideFutureTimeLabel();
+      const ts = chart.timeScale();
+      const logicalRaw = ts.coordinateToLogical(x as Coordinate);
+      if (logicalRaw === null) return hideFutureTimeLabel();
+      const logical = Math.round(logicalRaw);
+      const last = bars.length - 1;
+      const tfSec = TIMEFRAME_SECONDS[timeframeRef.current];
+      let t: number;
+      if (logical > last) t = bars[last].time + (logical - last) * tfSec;
+      else if (logical < 0) t = bars[0].time + logical * tfSec;
+      else return hideFutureTimeLabel();
+      if (!futureTimeLabel) {
+        futureTimeLabel = document.createElement('div');
+        futureTimeLabel.style.cssText =
+          'position:absolute;z-index:3;pointer-events:none;white-space:nowrap;transform:translateX(-50%);' +
+          'padding:0 8px;border-radius:2px;color:#fff;box-sizing:border-box;';
+        if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+        host.appendChild(futureTimeLabel);
+      }
+      const opts = chart.options();
+      const tsH = ts.height();
+      futureTimeLabel.textContent = formatCrosshairTime(
+        t as UTCTimestamp,
+        timezoneRef.current,
+        timeframeRef.current
+      );
+      futureTimeLabel.style.background = opts.crosshair.vertLine.labelBackgroundColor;
+      futureTimeLabel.style.font = `${opts.layout.fontSize}px ${opts.layout.fontFamily}`;
+      futureTimeLabel.style.lineHeight = `${Math.max(18, Math.min(tsH - 4, opts.layout.fontSize + 10))}px`;
+      futureTimeLabel.style.left = `${chart.priceScale('left').width() + x}px`;
+      futureTimeLabel.style.top = `${host.clientHeight - tsH}px`;
+      futureTimeLabel.style.display = 'block';
+    };
+
     const onCrosshairMove = (param: MouseEventParams<Time>) => {
       // [LAYOUT | spec §2] Crosshair senkron yayını (yalnız imleç bu bölmedeyken; sentetik konumlar olay üretmez).
       layoutCrosshairPublishRef.current?.(param);
+      if (param.point && !param.time) showFutureTimeLabel(param.point.x);
+      else hideFutureTimeLabel();
       if (!param.point || !param.time) {
         if (hoveredBarRef.current !== null) {
           hoveredBarRef.current = null;
@@ -2368,6 +2439,7 @@ export function FullChartView({
     return () => {
       resizeObserver.disconnect();
       chart.unsubscribeCrosshairMove(onCrosshairMove);
+      futureTimeLabel?.remove();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVisibleChange);
       chart.timeScale().unsubscribeVisibleTimeRangeChange(onVisibleTimeRangeChange);
       if (rangePublishRafRef.current !== null) {
@@ -3166,6 +3238,11 @@ export function FullChartView({
       }
       const next = applyVisualOrder(drawingsRef.current, [drawingId], action);
       if (next === drawingsRef.current) return;
+      // [STACK-PREF | 2026-11-30] Geriye atılan aracın yeni çizimleri de altta başlar; öne getirmek tercihi siler.
+      setDrawingStackPref(
+        target.type,
+        action === 'send_to_back' || action === 'send_backward'
+      );
       commitDrawings(next);
       saveDrawingsForSymbol(symbolRef.current, next, externalFeedRef.current?.key);
       backDrawingsPrimitiveRef.current?.requestUpdate();
@@ -4796,7 +4873,12 @@ export function FullChartView({
             time: lastAnchor.time,
             price: lastAnchor.price,
             wasSnapped: false,
-            brushPoints: brushSession.anchorPoints,
+            // [BRUSH-PREVIEW | 2026-11-30] Önizleme, bırakınca oluşacak çizimle aynı noktaları kullanır
+            // (aynı RDP sadeleştirmesi); ham noktalar dalgalı/kırık görünüyordu.
+            brushPoints: simplifyPointsRDP(brushSession.rawPixelPoints, 1.5).map((p) => ({
+              time: p.time,
+              price: p.price,
+            })),
           };
           scheduleOverlayRedraw();
         }

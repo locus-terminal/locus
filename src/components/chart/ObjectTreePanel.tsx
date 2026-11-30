@@ -81,8 +81,8 @@ export function sortDrawingsBottomToTop(drawings: readonly ChartDrawing[]): Char
   return drawings
     .map((d, i) => ({ d, i }))
     .sort((a, b) => {
-      const la = a.d.zLayer === 'back' ? 0 : 1;
-      const lb = b.d.zLayer === 'back' ? 0 : 1;
+      const la = a.d.zLayer === 'front' ? 1 : 0;
+      const lb = b.d.zLayer === 'front' ? 1 : 0;
       if (la !== lb) return la - lb;
       const za = zIndexOf(a.d);
       const zb = zIndexOf(b.d);
@@ -410,7 +410,7 @@ export function ObjectTreePanel({
                     className={iconBtn}
                     title="Öne getir"
                     aria-label="Bir öne getir"
-                    disabled={displayIdx === 0 && d.zLayer !== 'back'}
+                    disabled={displayIdx === 0 && d.zLayer === 'front'}
                     onClick={(e) => {
                       e.stopPropagation();
                       stepOrder(d.id, 'bring_forward');
@@ -423,7 +423,7 @@ export function ObjectTreePanel({
                     className={iconBtn}
                     title="Arkaya gönder"
                     aria-label="Bir arkaya gönder"
-                    disabled={displayIdx === topFirst.length - 1 && d.zLayer === 'back'}
+                    disabled={displayIdx === topFirst.length - 1 && d.zLayer !== 'front'}
                     onClick={(e) => {
                       e.stopPropagation();
                       stepOrder(d.id, 'send_backward');
