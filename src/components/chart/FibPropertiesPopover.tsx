@@ -12,8 +12,10 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  BookmarkCheck,
   ChevronDown,
   Copy,
+  Factory,
   Italic,
   Lock,
   LockOpen,
@@ -42,6 +44,12 @@ import type {
 } from '../../types/market.ts';
 import { parseCssColor } from './ChartSettingsModal.tsx';
 import {
+  clearDrawingToolDefault,
+  hasDrawingToolDefault,
+  saveDrawingToolDefault,
+} from './drawingToolDefaults.ts';
+import {
+  applyDrawingToolDefaults,
   DEFAULT_FIB_EXTENSION_LEVELS,
   DEFAULT_FIB_LEVELS,
   // [SIM-HIGH-22 | sim-10 PP-01] shared drawing style sanitizers
@@ -1038,6 +1046,20 @@ export function FibPropertiesPopover({
   };
 
   const handleApplyDefaults = () => {
+    applyDraftUpdate((prev) => applyDrawingToolDefaults(resetDrawingToStyleDefaults(prev, theme)));
+    setTemplateMenuOpen(false);
+    setSavingTemplate(false);
+  };
+
+  // [TOOL-DEFAULTS | 2026-11-30] Penceredeki o anki stil, aracın bundan sonraki varsayılanı olur.
+  const handleSaveAsToolDefault = () => {
+    saveDrawingToolDefault(draft.type, extractDrawingTemplatePayload(draft));
+    setTemplateMenuOpen(false);
+    setSavingTemplate(false);
+  };
+
+  const handleFactoryReset = () => {
+    clearDrawingToolDefault(draft.type);
     applyDraftUpdate((prev) => resetDrawingToStyleDefaults(prev, theme));
     setTemplateMenuOpen(false);
     setSavingTemplate(false);
@@ -1072,6 +1094,8 @@ export function FibPropertiesPopover({
     }
     saveDrawingTemplates(nextList);
     setAllTemplates(nextList);
+    // [TOOL-DEFAULTS | 2026-11-30] Son seçilen/kaydedilen şablon yeni çizimlerde de kalır.
+    saveDrawingToolDefault(draft.type, payload);
     setTemplateName('');
     setSavingTemplate(false);
     setTemplateMenuOpen(false);
@@ -1079,6 +1103,7 @@ export function FibPropertiesPopover({
 
   const handleApplyTemplate = (tpl: DrawingTemplateEntry) => {
     applyDraftUpdate((prev) => applyDrawingTemplatePayload(prev, tpl.payload));
+    saveDrawingToolDefault(draft.type, tpl.payload);
     setTemplateMenuOpen(false);
   };
 
@@ -3163,6 +3188,30 @@ export function FibPropertiesPopover({
                   <RotateCcw className="h-3.5 w-3.5 text-[var(--tv-text-muted)]" />
                   <span>Varsayılanı Uygula</span>
                 </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleSaveAsToolDefault}
+                  title="Bu aracın yeni çizimleri bundan sonra bu stille başlar"
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[var(--tv-text)] transition-colors hover:bg-[var(--tv-elevated)]"
+                >
+                  <BookmarkCheck className="h-3.5 w-3.5 text-[var(--tv-text-muted)]" />
+                  <span>Varsayılan Olarak Kaydet</span>
+                </button>
+
+                {hasDrawingToolDefault(draft.type) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleFactoryReset}
+                    title="Kayıtlı varsayılanı siler; bu çizim ve yeni çizimler fabrika stiline döner"
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[var(--tv-text)] transition-colors hover:bg-[var(--tv-elevated)]"
+                  >
+                    <Factory className="h-3.5 w-3.5 text-[var(--tv-text-muted)]" />
+                    <span>Fabrika Ayarına Dön</span>
+                  </button>
+                )}
 
                 {!savingTemplate ? (
                   <button

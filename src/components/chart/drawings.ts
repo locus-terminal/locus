@@ -31,6 +31,7 @@ import { getInstrumentMeta } from './chartSettings.ts';
 import { formatPrice } from './chartTheme.ts';
 // [SIM-HIGH-22/24 | SIM-MED-29] shared sanitizers
 import { clampNumber, sanitizeCssColor, stripDangerousKeys } from './sanitize.ts';
+import { loadDrawingToolDefault, TOOL_DEFAULT_EXCLUDED_KEYS } from './drawingToolDefaults.ts';
 // [MAGNET-V2 | spec §1] TradingView 1:1 mıknatıs motoru (tek sütun kilidi + 1D dikey mesafe + ham fiyat).
 import {
   DEFAULT_MAGNET_CONFIG,
@@ -572,8 +573,39 @@ export interface CreateDefaultDrawingParams {
 
 /**
  * Creates a fully-populated default drawing instance for any persistent drawing tool.
+ * [TOOL-DEFAULTS | 2026-11-30] Fabrika stili + kullanıcının o araç için kaydettiği varsayılan
+ * ("Varsayılan olarak kaydet" ya da en son seçilen şablon).
  */
 export function createDefaultDrawing(
+  type: ChartDrawing['type'],
+  params: CreateDefaultDrawingParams
+): ChartDrawing {
+  return applyDrawingToolDefaults(createFactoryDrawing(type, params), params.color);
+}
+
+/**
+ * Kayıtlı araç varsayılanını bir çizimin stiline uygular (konum/içerik alanlarına dokunmaz).
+ * `explicitColor` verildiyse (ör. + menüsünden renkli yatay çizgi) renk o kalır.
+ */
+export function applyDrawingToolDefaults(
+  drawing: ChartDrawing,
+  explicitColor?: string
+): ChartDrawing {
+  const payload = loadDrawingToolDefault(drawing.type);
+  if (!payload) return drawing;
+  const next: Record<string, unknown> = { ...drawing };
+  const isFib = drawing.type === 'fib_retracement' || drawing.type === 'fib_extension';
+  for (const [k, v] of Object.entries(payload)) {
+    if (v === undefined || TOOL_DEFAULT_EXCLUDED_KEYS.has(k)) continue;
+    if (k === 'levels' && !isFib) continue;
+    next[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+  }
+  if (explicitColor !== undefined) next.color = explicitColor;
+  return sanitizeDrawingStyleFields(next) as unknown as ChartDrawing;
+}
+
+/** Fabrika (kod içi) varsayılanlarıyla çizim; kullanıcı varsayılanı uygulanmaz. */
+export function createFactoryDrawing(
   type: ChartDrawing['type'],
   params: CreateDefaultDrawingParams
 ): ChartDrawing {
@@ -3267,25 +3299,22 @@ function drawPreview(
     (preview.tool === 'fib_retracement' || preview.tool === 'fib_extension') &&
     preview.anchor1
   ) {
+    // [TOOL-DEFAULTS | 2026-11-30] Önizleme de aracın kayıtlı varsayılanıyla (ör. çeyreklik seviyeler).
     const draftFib: FibDrawing = {
+      ...(createDefaultDrawing(preview.tool, {
+        symbol,
+        time: preview.anchor1.time,
+        price: preview.anchor1.price,
+        theme: geom.theme,
+      }) as FibDrawing),
       id: '__preview__',
-      type: preview.tool,
-      symbol,
       startTime: preview.anchor1.time,
       startPrice: preview.anchor1.price,
       endTime: preview.anchor2 ? preview.anchor2.time : preview.time,
       endPrice: preview.anchor2 ? preview.anchor2.price : preview.price,
       extTime: preview.anchor2 ? preview.time : undefined,
       extPrice: preview.anchor2 ? preview.price : undefined,
-      color: DRAWING_COLORS.fib,
-      levels: (
-        preview.tool === 'fib_extension'
-          ? DEFAULT_FIB_EXTENSION_LEVELS
-          : DEFAULT_FIB_LEVELS
-      ).map((l) => ({ ...l })),
       useLogScale: preview.useLogScale,
-      backgroundOpacity: 0.08,
-      trendLineVisible: true,
     };
     drawFib(ctx, geom, draftFib, false, false, dpr, Boolean(preview.useLogScale));
   } else if (

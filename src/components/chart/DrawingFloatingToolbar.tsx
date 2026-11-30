@@ -7,8 +7,10 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import {
+  BookmarkCheck,
   Copy,
   CopyPlus,
+  Factory,
   GripVertical,
   LayoutTemplate,
   Lock,
@@ -41,6 +43,12 @@ import {
   TradingViewColorPicker,
 } from './TradingViewColorPicker.tsx';
 import { appStorage } from '../../services/persist.ts';
+import { applyDrawingToolDefaults } from './drawings.ts';
+import {
+  clearDrawingToolDefault,
+  hasDrawingToolDefault,
+  saveDrawingToolDefault,
+} from './drawingToolDefaults.ts';
 
 export interface DrawingFloatingToolbarProps {
   drawing: ChartDrawing | null;
@@ -360,8 +368,24 @@ export function DrawingFloatingToolbar({
     }
     saveDrawingTemplates(nextList);
     setAllTemplates(nextList);
+    // [TOOL-DEFAULTS | 2026-11-30] Son seçilen/kaydedilen şablon yeni çizimlerde de kalır.
+    saveDrawingToolDefault(drawing.type, payload);
     setTemplateName('');
     setSavingTemplate(false);
+    setActivePopover(null);
+    popoverSnapshotRef.current = null;
+  };
+
+  // [TOOL-DEFAULTS | 2026-11-30] Bu çizimin o anki stili, aracın bundan sonraki varsayılanı olur.
+  const handleSaveAsToolDefault = () => {
+    saveDrawingToolDefault(drawing.type, extractDrawingTemplatePayload(drawing));
+    setActivePopover(null);
+    popoverSnapshotRef.current = null;
+  };
+
+  const handleFactoryReset = () => {
+    clearDrawingToolDefault(drawing.type);
+    emitImmediateCommit(resetDrawingToStyleDefaults(drawing, theme));
     setActivePopover(null);
     popoverSnapshotRef.current = null;
   };
@@ -465,7 +489,9 @@ export function DrawingFloatingToolbar({
             <button
               type="button"
               onClick={() => {
-                emitImmediateCommit(resetDrawingToStyleDefaults(drawing, theme));
+                emitImmediateCommit(
+                  applyDrawingToolDefaults(resetDrawingToStyleDefaults(drawing, theme))
+                );
                 setActivePopover(null);
                 popoverSnapshotRef.current = null;
               }}
@@ -474,6 +500,28 @@ export function DrawingFloatingToolbar({
               <RotateCcw className="h-3.5 w-3.5 text-[var(--tv-text-muted)]" />
               <span>Varsayılanı Uygula</span>
             </button>
+
+            <button
+              type="button"
+              onClick={handleSaveAsToolDefault}
+              title="Bu aracın yeni çizimleri bundan sonra bu stille başlar"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-[var(--tv-elevated)]"
+            >
+              <BookmarkCheck className="h-3.5 w-3.5 text-[var(--tv-text-muted)]" />
+              <span>Varsayılan Olarak Kaydet</span>
+            </button>
+
+            {hasDrawingToolDefault(drawing.type) && (
+              <button
+                type="button"
+                onClick={handleFactoryReset}
+                title="Kayıtlı varsayılanı siler; bu çizim ve yeni çizimler fabrika stiline döner"
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-[var(--tv-elevated)]"
+              >
+                <Factory className="h-3.5 w-3.5 text-[var(--tv-text-muted)]" />
+                <span>Fabrika Ayarına Dön</span>
+              </button>
+            )}
 
             {!savingTemplate ? (
               <button
@@ -525,6 +573,7 @@ export function DrawingFloatingToolbar({
                         emitImmediateCommit(
                           applyDrawingTemplatePayload(drawing, tpl.payload)
                         );
+                        saveDrawingToolDefault(drawing.type, tpl.payload);
                         setActivePopover(null);
                         popoverSnapshotRef.current = null;
                       }}
